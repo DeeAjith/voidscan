@@ -1,6 +1,6 @@
 {
   "name": "voidscan",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Futuristic macOS storage scanner for the terminal: finds caches, build folders, app leftovers and big files, with particles and synth sounds.",
   "bin": {
     "voidscan": "bin/voidscan.js"

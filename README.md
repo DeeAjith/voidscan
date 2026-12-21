@@ -2,6 +2,8 @@
 
 Futuristic storage scanner for macOS, in the terminal. Warp-speed starfield, particle bursts, synthesized sounds.
 
+![voidscan scanning a Mac](media/voidscan.gif)
+
 ```
 brew install DeeAjith/tap/voidscan
 voidscan
@@ -19,4 +21,4 @@ macOS only. Uses the `python3` that ships with macOS; nothing else to install.
 
 `↑↓` move · `→` open · `←` back · `space` mark · `a` mark all safe · `d` purge · `r` rescan · `m` mute · `q` quit
 
-`voidscan --mute` starts silent. Give your terminal Full Disk Access for accurate sizes.
+`voidscan --mute` starts silent. `voidscan --private` masks your file names and folders, for screenshots and streams. Give your terminal Full Disk Access for accurate sizes.

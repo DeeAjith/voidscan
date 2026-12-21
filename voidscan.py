@@ -3,6 +3,7 @@
 
   voidscan            interactive deep scan   (npm i -g voidscan)
   voidscan --mute     no sound
+  voidscan --private  mask file names and paths (for screenshots and streams)
   voidscan --test     self-check of the delete and orphan logic
 """
 import curses, locale, math, os, random, re, shutil, struct, subprocess, sys, tempfile, threading, time, wave
@@ -53,6 +54,25 @@ ARTIFACTS = {
     "Pods":         ("CocoaPods Pods/", ("sib", "Podfile"),    "pod install recreates"),
     ".next":        ("Next.js .next/", None,                   "next build recreates"),
 }
+
+
+PRIVATE = "--private" in sys.argv
+TARGET_PATHS = {p for _, p, _, _ in TARGETS}
+
+
+def shown(it):
+    """Label and note as drawn; with --private, names of your own files and their folders are masked."""
+    if not PRIVATE:
+        return it.label, it.note
+    label, note = it.label, it.note
+    p = it.paths[0]
+    if len(it.paths) == 1 and p not in TARGET_PATHS and os.path.basename(p).startswith(label.rstrip("/")):   # label is your own file name
+        stem, ext = os.path.splitext(label.rstrip("/"))
+        ext = ext if re.fullmatch(r"\.[A-Za-z0-9]{1,5}", ext) else ""
+        label = "•" * min(12, max(4, len(stem))) + ext + ("/" if label.endswith("/") else "")
+    if note.startswith("~"):
+        note = "~/" + "•" * 10
+    return label, note
 
 
 class Item:
@@ -264,7 +284,7 @@ def scan(st):
     st.sfx("scan")
 
     def measure(it):
-        st.current = it.label
+        st.current = shown(it)[0]
         it.kb = sum(du(p) for p in it.paths)
         it.born = time.time()
         st.add(it, view)
@@ -307,7 +327,7 @@ def list_children(st, parent, view):
     trash_dir = H(".Trash")
 
     def one(p):
-        st.current = os.path.basename(p)
+        st.current = "•••" if PRIVATE else os.path.basename(p)
         isdir = os.path.isdir(p) and not os.path.islink(p)
         in_trash = p.startswith(trash_dir + os.sep)
         note = os.path.dirname(p).replace(HOME, "~") if len(parent.paths) > 1 else ("folder  →" if isdir else "")
@@ -474,7 +494,7 @@ def draw(scr, st, stars, sparks, t):
     put(scr, b + 2, 4, "DISK ", C["dim"])
     bar(scr, b + 2, 9, 30, du_.used / du_.total, C["red"] if du_.used / du_.total > .85 else C["cyan"])
     put(scr, b + 2, 41, "%s used · %s free" % (human(du_.used // 1024), human(du_.free // 1024)), C["white"])
-    crumbs = " ▸ ".join(["ROOT"] + [e[0].label.rstrip("/") for e in st.stack])
+    crumbs = " ▸ ".join(["ROOT"] + [shown(e[0])[0].rstrip("/") for e in st.stack])
     put(scr, b + 3, 4, crumbs[-(w - 6):], C["cyan"] if st.stack else C["dim"])
 
     # sweeping separator
@@ -506,11 +526,12 @@ def draw(scr, st, stars, sparks, t):
         put(scr, y, 1, "▶" if sel else " ", C["cyan"])
         put(scr, y, 3, "◉" if it.marked else ("○" if it.kind != LOOK else "·"), C["mag"] | curses.A_BOLD if it.marked else C["dim"])
         put(scr, y, 5, "%-5s" % it.kind, kc)
-        put(scr, y, 11, (" %-*s " % (lw, it.label[:lw])), C["sel"] if sel else C["white"])
+        label, note = shown(it)
+        put(scr, y, 11, (" %-*s " % (lw, label[:lw])), C["sel"] if sel else C["white"])
         x = 13 + lw
         put(scr, y, x, "%10s" % human(int(it.kb * ease)), C["white"] | curses.A_BOLD)
         bar(scr, y, x + 11, barw, it.kb / maxkb * ease, kc)
-        put(scr, y, x + 13 + barw, it.note, C["dim"])
+        put(scr, y, x + 13 + barw, note, C["dim"])
     if not items:
         put(scr, top + 1, 4, "awaiting telemetry...", C["dim"])
 
@@ -645,6 +666,16 @@ def selftest():
     n = Item("n", [os.path.join(d, "proj/node_modules")], SAFE, "", mode="self")
     n.kb = du(n.paths[0])
     assert purge(n) > 0 and not os.path.exists(n.paths[0]) and os.path.isdir(os.path.join(d, "proj")), "self mode"
+    global PRIVATE
+    PRIVATE = True
+    lbl, note = shown(Item("Windows 11-0.hdd.0.{5fba}.hds", ["/x/Windows 11-0.hdd.0.{5fba}.hds"], TRASH, "~/Parallels/Win"))
+    assert "Windows" not in lbl and lbl.endswith(".hds") and "Parallels" not in note
+    lbl, _ = shown(Item("Windows 11-0.hdd.0.{5fbaabe3-6958-", ["/x/Windows 11-0.hdd.0.{5fbaabe3-6958-40ff}.hds"], TRASH, ""))
+    assert "{" not in lbl and "5fba" not in lbl, lbl
+    assert shown(Item("Downloads", [H("Downloads")], LOOK, "your downloads"))[0] == "Downloads"
+    assert shown(Item("Rust target/ x1", ["/p/target"], SAFE, "cargo build recreates"))[0] == "Rust target/ x1"
+    assert shown(Item("User caches", [TARGETS[0][1]], SAFE, "apps rebuild these"))[0] == "User caches"
+    PRIVATE = False
     assert human(1) == "1.0 KB" and human(1024 * 1024) == "1.0 GB"
     ids = {"com.tinyspeck.slackmacgap", "com.microsoft.vscode"}
     assert is_orphan("com.oldvendor.app", ids)
